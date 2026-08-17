@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PHOTON — Light-based File Transfer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.js"></script>
+<style>
+  :root{
+    --bg:#08090b;
+    --panel:#101216;
+    --line:#22262c;
+    --amber:#ffb02e;
+    --green:#5eff8f;
+    --red:#ff5b5b;
+    --dim:#6b7178;
+    --text:#e8ecef;
+    --mono:'JetBrains Mono','SF Mono',ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--mono);
+    -webkit-font-smoothing:antialiased;overscroll-behavior:none;}
+  body{min-height:100vh;display:flex;flex-direction:column;}
+
+  .scanlines{position:fixed;inset:0;pointer-events:none;z-index:50;opacity:.035;
+    background:repeating-linear-gradient(0deg,#fff 0px,#fff 1px,transparent 1px,transparent 3px);}
+
+  header{padding:18px 20px 14px;border-bottom:1px solid var(--line);position:relative;}
+  header .brand{font-size:13px;letter-spacing:.32em;color:var(--dim);font-weight:600;}
+  header h1{margin:4px 0 0;font-size:20px;letter-spacing:.02em;font-weight:700;
+    color:var(--text);display:flex;align-items:center;gap:8px;}
+  header h1 .dot{width:7px;height:7px;border-radius:50%;background:var(--green);
+    box-shadow:0 0 8px var(--green);animation:pulse 1.6s infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  .tabs{display:flex;border-bottom:1px solid var(--line);}
+  .tab{flex:1;padding:13px 0;text-align:center;font-size:12px;letter-spacing:.14em;
+    color:var(--dim);background:none;border:none;font-family:var(--mono);cursor:pointer;
+    border-bottom:2px solid transparent;transition:.15s;text-transform:uppercase;}
+  .tab.active{color:var(--amber);border-bottom-color:var(--amber);}
+
+  main{flex:1;padding:16px;display:flex;flex-direction:column;gap:14px;max-width:520px;
+    width:100%;margin:0 auto;}
+  .view{display:none;flex-direction:column;gap:14px;}
+  .view.active{display:flex;}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:14px;}
+  .panel-label{font-size:10px;letter-spacing:.2em;color:var(--dim);margin-bottom:10px;
+    text-transform:uppercase;}
+
+  textarea,input[type=text]{width:100%;background:#0c0d10;border:1px solid var(--line);
+    color:var(--text);font-family:var(--mono);font-size:13px;padding:10px;border-radius:2px;
+    resize:vertical;}
+  textarea{min-height:80px;}
+  textarea:focus,input:focus{outline:none;border-color:var(--amber);}
+
+  .filebtn{display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;
+    border:1px dashed var(--line);border-radius:2px;color:var(--dim);font-size:12px;
+    cursor:pointer;transition:.15s;}
+  .filebtn:hover{border-color:var(--amber);color:var(--amber);}
+  .filebtn input{display:none;}
+
+  .btn{width:100%;padding:13px;background:var(--amber);color:#0a0a0a;border:none;
+    border-radius:2px;font-family:var(--mono);font-weight:700;font-size:12px;
+    letter-spacing:.12em;text-transform:uppercase;cursor:pointer;transition:.15s;}
+  .btn:active{transform:scale(.98);}
+  .btn:disabled{background:var(--line);color:var(--dim);cursor:not-allowed;}
+  .btn.ghost{background:none;border:1px solid var(--line);color:var(--text);}
+  .btn.stop{background:var(--red);color:#fff;}
+
+  .qr-stage{display:flex;align-items:center;justify-content:center;background:#fff;
+    border-radius:2px;padding:14px;min-height:220px;}
+  #qrbox img,#qrbox canvas{image-rendering:pixelated;}
+
+  .speedrow{display:flex;align-items:center;gap:10px;}
+  .speedrow input[type=range]{flex:1;accent-color:var(--amber);}
+  .speedrow span{font-size:11px;color:var(--dim);width:60px;text-align:right;}
+
+  .statgrid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:2px;overflow:hidden;}
+  .stat{background:var(--panel);padding:10px 12px;}
+  .stat .k{font-size:9px;color:var(--dim);letter-spacing:.12em;text-transform:uppercase;}
+  .stat .v{font-size:16px;color:var(--green);font-weight:700;margin-top:2px;}
+  .stat .v.amber{color:var(--amber);}
+  .stat .v.dim{color:var(--dim);}
+
+  .camwrap{position:relative;background:#000;border-radius:2px;overflow:hidden;}
+  video{width:100%;display:block;max-height:52vh;object-fit:cover;}
+  .reticle{position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(transparent 46%,rgba(94,255,143,.06) 50%,transparent 54%);
+    animation:scan 2.2s linear infinite;}
+  @keyframes scan{0%{background-position-y:-100%}100%{background-position-y:200%}}
+
+  .progressbar{height:6px;background:#0c0d10;border:1px solid var(--line);border-radius:3px;
+    overflow:hidden;}
+  .progressbar .fill{height:100%;background:var(--green);width:0%;transition:width .15s;}
+
+  .resultbox{background:#0c0d10;border:1px solid var(--green);border-radius:2px;padding:12px;
+    font-size:12px;color:var(--green);word-break:break-all;max-height:140px;overflow:auto;}
+
+  .log{font-size:10px;color:var(--dim);text-align:center;padding-top:2px;}
+  a.dl{display:block;text-align:center;color:var(--amber);text-decoration:none;
+    border:1px solid var(--amber);border-radius:2px;padding:10px;font-size:12px;
+    letter-spacing:.08em;text-transform:uppercase;}
+</style>
+</head>
+<body>
+<div class="scanlines"></div>
+
+<header>
+  <div class="brand">DECIMEN PROTOCOL</div>
+  <h1><span class="dot"></span>Light-Based File Transfer</h1>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="send">▲ Send</button>
+  <button class="tab" data-tab="recv">▼ Receive</button>
+</div>
+
+<main>
+
+  <!-- SEND VIEW -->
+  <section class="view active" id="view-send">
+    <div class="panel">
+      <div class="panel-label">Payload</div>
+      <textarea id="txtInput" placeholder="Text type karo... ya neeche file choose karo"></textarea>
+      <div style="height:8px"></div>
+      <label class="filebtn">
+        <input type="file" id="fileInput">
+        <span id="fileLabel">⤒ File choose karo (optional, text ke bajaye)</span>
+      </label>
+    </div>
+
+    <div class="panel">
+      <div class="panel-label">Frame Rate</div>
+      <div class="speedrow">
+        <input type="range" id="speedSlider" min="80" max="500" value="180" step="10">
+        <span id="speedVal">180 ms</span>
+      </div>
+    </div>
+
+    <button class="btn" id="startSend">▶ Broadcast Start Karo</button>
+    <button class="btn stop" id="stopSend" style="display:none">■ Stop</button>
+
+    <div class="qr-stage" id="qrbox"></div>
+
+    <div class="statgrid">
+      <div class="stat"><div class="k">Frame</div><div class="v amber" id="stFrame">–</div></div>
+      <div class="stat"><div class="k">Total Chunks</div><div class="v" id="stTotal">–</div></div>
+      <div class="stat"><div class="k">Session ID</div><div class="v dim" id="stSession">–</div></div>
+      <div class="stat"><div class="k">Payload Size</div><div class="v dim" id="stSize">–</div></div>
+    </div>
+    <div class="log">Dusre phone par "Receive" tab kholo aur camera QR ke saamne rakho</div>
+  </section>
+
+  <!-- RECEIVE VIEW -->
+  <section class="view" id="view-recv">
+    <div class="camwrap">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="reticle"></div>
+    </div>
+    <canvas id="canvas" style="display:none"></canvas>
+
+    <button class="btn" id="startRecv">▶ Camera Start Karo</button>
+    <button class="btn stop" id="stopRecv" style="display:none">■ Stop</button>
+    <div class="log" id="statusLog">Status: idle</div>
+
+    <div class="progressbar"><div class="fill" id="progFill"></div></div>
+
+    <div class="statgrid">
+      <div class="stat"><div class="k">Decode FPS</div><div class="v" id="rDecodeFps">0.0</div></div>
+      <div class="stat"><div class="k">Goodput</div><div class="v amber" id="rGoodput">0.0 KB/s</div></div>
+      <div class="stat"><div class="k">Chunks</div><div class="v" id="rChunks">0 / –</div></div>
+      <div class="stat"><div class="k">Dropped/Dup</div><div class="v dim" id="rDrop">0 / 0</div></div>
+      <div class="stat"><div class="k">Scan Attempts</div><div class="v dim" id="rAttempts">0</div></div>
+      <div class="stat"><div class="k">QR Found</div><div class="v dim" id="rFound">0</div></div>
+    </div>
+
+    <div id="resultArea" style="display:none">
+      <div class="panel-label">Reconstructed</div>
+      <div class="resultbox" id="resultBox"></div>
+      <div style="height:8px"></div>
+      <a class="dl" id="dlLink" style="display:none">⤓ File Download Karo</a>
+    </div>
+  </section>
+
+</main>
+
+<script>
+/* ---------- TAB SWITCH ---------- */
+const tabs = document.querySelectorAll('.tab');
+tabs.forEach(t => t.addEventListener('click', () => {
+  tabs.forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById('view-' + t.dataset.tab).classList.add('active');
+}));
+
+/* ---------- helpers ---------- */
+function b64FromArrayBuffer(buf){
+  let binary=''; const bytes=new Uint8Array(buf);
+  for(let i=0;i<bytes.length;i++) binary+=String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+function b64ToBytes(b64){
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return bytes;
+}
+function fmtKB(bytes){ return (bytes/1024).toFixed(1)+' KB'; }
+function randId(){ return Math.random().toString(36).slice(2,6); }
+
+/* ================= SENDER ================= */
+const CHUNK_LEN = 110; // base64 chars per chunk — kept small so the QR stays low-density and scannable phone-to-phone
+let sendTimer = null;
+let chunks = [];
+let sessionId = null;
+let frameIdx = 0;
+let qrEl = null;
+
+document.getElementById('fileInput').addEventListener('change', e=>{
+  const f = e.target.files[0];
+  document.getElementById('fileLabel').textContent = f ? ('✓ '+f.name) : '⤒ File choose karo (optional, text ke bajaye)';
+});
+
+document.getElementById('speedSlider').addEventListener('input', e=>{
+  document.getElementById('speedVal').textContent = e.target.value+' ms';
+  if(sendTimer){ clearInterval(sendTimer); startFrameLoop(); }
+});
+
+document.getElementById('startSend').addEventListener('click', async ()=>{
+  const fileInput = document.getElementById('fileInput');
+  const txt = document.getElementById('txtInput').value;
+  sessionId = randId();
+
+  let payloadB64, meta;
+  if(fileInput.files[0]){
+    const f = fileInput.files[0];
+    const buf = await f.arrayBuffer();
+    payloadB64 = b64FromArrayBuffer(buf);
+    meta = {t:'f', fn:f.name};
+  } else if(txt.trim().length){
+    payloadB64 = btoa(unescape(encodeURIComponent(txt)));
+    meta = {t:'t'};
+  } else {
+    alert('Kuch text likho ya file choose karo pehle');
+    return;
+  }
+
+  chunks = [];
+  for(let i=0;i<payloadB64.length;i+=CHUNK_LEN){
+    chunks.push(payloadB64.slice(i, i+CHUNK_LEN));
+  }
+
+  frameIdx = 0;
+  document.getElementById('stSession').textContent = sessionId;
+  document.getElementById('stTotal').textContent = chunks.length;
+  document.getElementById('stSize').textContent = fmtKB(payloadB64.length*0.75);
+
+  document.getElementById('startSend').style.display='none';
+  document.getElementById('stopSend').style.display='block';
+  qrEl = document.getElementById('qrbox');
+  qrEl.innerHTML = '';
+  startFrameLoop(meta);
+});
+
+function startFrameLoop(meta){
+  const speed = parseInt(document.getElementById('speedSlider').value,10);
+  const metaRef = meta;
+  drawFrame(metaRef);
+  sendTimer = setInterval(()=>drawFrame(metaRef), speed);
+}
+
+function drawFrame(meta){
+  const packet = JSON.stringify({
+    s: sessionId, i: frameIdx % chunks.length, n: chunks.length,
+    d: chunks[frameIdx % chunks.length], m: meta
+  });
+  qrEl.innerHTML = '';
+  new QRCode(qrEl, {
+    text: packet, width: 320, height: 320,
+    correctLevel: QRCode.CorrectLevel.L
+  });
+  document.getElementById('stFrame').textContent = (frameIdx % chunks.length + 1)+' / '+chunks.length;
+  frameIdx++;
+}
+
+document.getElementById('stopSend').addEventListener('click', ()=>{
+  clearInterval(sendTimer); sendTimer=null;
+  document.getElementById('startSend').style.display='block';
+  document.getElementById('stopSend').style.display='none';
+});
+
+/* ================= RECEIVER ================= */
+let stream = null;
+let rafId = null;
+let recvActive = false;
+let sessions = {}; // sessionId -> {n, meta, chunks: Map}
+let decodeCount = 0, lastFpsTime = performance.now(), decodeFps = 0;
+let bytesGoodput = 0, lastGoodputTime = performance.now();
+let dropped = 0, dup = 0;
+let activeSession = null;
+let scanAttempts = 0, qrFoundCount = 0;
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+document.getElementById('startRecv').addEventListener('click', async ()=>{
+  const status = document.getElementById('statusLog');
+  status.textContent = 'Status: camera permission maang rahe hain...';
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  }catch(err){
+    status.textContent = 'Status: camera error — '+err.name+': '+err.message;
+    return;
+  }
+  status.textContent = 'Status: permission mil gaya, video attach kar rahe hain...';
+  video.srcObject = stream;
+  try{
+    await video.play();
+  }catch(err){
+    status.textContent = 'Status: video play error — '+err.name+': '+err.message;
+    return;
+  }
+  status.textContent = 'Status: camera live, scanning shuru...';
+  recvActive = true;
+  document.getElementById('startRecv').style.display='none';
+  document.getElementById('stopRecv').style.display='block';
+  document.getElementById('resultArea').style.display='none';
+  scanAttempts = 0; qrFoundCount = 0;
+  tick();
+});
+
+document.getElementById('stopRecv').addEventListener('click', stopRecv);
+
+function stopRecv(){
+  recvActive = false;
+  if(rafId) cancelAnimationFrame(rafId);
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  document.getElementById('startRecv').style.display='block';
+  document.getElementById('stopRecv').style.display='none';
+}
+
+function tick(){
+  if(!recvActive) return;
+  try{
+    if(video.readyState >= 2 && video.videoWidth > 0){
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imgData = ctx.getImageData(0,0,canvas.width,canvas.height);
+      const code = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts:'attemptBoth' });
+      scanAttempts++;
+      if(code){
+        qrFoundCount++;
+        handlePacket(code.data);
+        decodeCount++;
+      }
+      const now = performance.now();
+      if(now - lastFpsTime >= 1000){
+        decodeFps = decodeCount * 1000 / (now-lastFpsTime);
+        document.getElementById('rDecodeFps').textContent = decodeFps.toFixed(1);
+        document.getElementById('rAttempts').textContent = scanAttempts;
+        document.getElementById('rFound').textContent = qrFoundCount;
+        decodeCount = 0; lastFpsTime = now;
+      }
+    }
+  }catch(err){
+    document.getElementById('statusLog').textContent = 'Status: scan loop error — '+err.message;
+  }
+  rafId = requestAnimationFrame(tick);
+}
+
+function handlePacket(raw){
+  let pkt;
+  try{ pkt = JSON.parse(raw); }catch(e){ return; }
+  if(!pkt || !pkt.s || pkt.i===undefined || !pkt.d) return;
+
+  if(!sessions[pkt.s]) sessions[pkt.s] = { n: pkt.n, meta: pkt.m, chunks: new Map() };
+  activeSession = pkt.s;
+  const sess = sessions[pkt.s];
+
+  if(sess.chunks.has(pkt.i)){
+    dup++;
+  } else {
+    sess.chunks.set(pkt.i, pkt.d);
+    bytesGoodput += pkt.d.length * 0.75;
+  }
+
+  const now = performance.now();
+  if(now - lastGoodputTime >= 1000){
+    document.getElementById('rGoodput').textContent = fmtKB(bytesGoodput*1000/(now-lastGoodputTime))+'/s';
+    bytesGoodput = 0; lastGoodputTime = now;
+  }
+
+  document.getElementById('rChunks').textContent = sess.chunks.size+' / '+sess.n;
+  document.getElementById('rDrop').textContent = dropped+' / '+dup;
+  document.getElementById('progFill').style.width = Math.round(sess.chunks.size/sess.n*100)+'%';
+
+  if(sess.chunks.size === sess.n){
+    finishTransfer(pkt.s, sess);
+  }
+}
+
+function finishTransfer(sid, sess){
+  let b64 = '';
+  for(let i=0;i<sess.n;i++) b64 += sess.chunks.get(i) || '';
+  document.getElementById('resultArea').style.display='block';
+  const dl = document.getElementById('dlLink');
+
+  if(sess.meta && sess.meta.t === 'f'){
+    const bytes = b64ToBytes(b64);
+    const blob = new Blob([bytes]);
+    const url = URL.createObjectURL(blob);
+    dl.href = url;
+    dl.download = sess.meta.fn || 'received_file';
+    dl.style.display = 'block';
+    dl.textContent = '⤓ Download: '+dl.download;
+    document.getElementById('resultBox').textContent = '✓ File reconstruct ho gayi — '+fmtKB(bytes.length);
+  } else {
+    const text = decodeURIComponent(escape(atob(b64)));
+    document.getElementById('resultBox').textContent = text;
+    dl.style.display = 'none';
+  }
+  // stop camera automatically once complete
+  stopRecv();
+}
+</script>
+</body>
+</html>
