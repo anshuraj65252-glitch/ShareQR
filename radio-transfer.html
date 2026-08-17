@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PULSE — Radio File Transfer</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  :root{
+    --bg:#090b0d;
+    --panel:#11151a;
+    --line:#1f262d;
+    --cyan:#3ee0ff;
+    --green:#4ade80;
+    --red:#ff5c5c;
+    --dim:#6d7681;
+    --text:#e7edf1;
+    --mono:'JetBrains Mono','SF Mono',ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--mono);
+    -webkit-font-smoothing:antialiased;}
+  body{min-height:100vh;display:flex;flex-direction:column;}
+
+  header{padding:18px 20px 14px;border-bottom:1px solid var(--line);}
+  header .brand{font-size:12px;letter-spacing:.3em;color:var(--dim);font-weight:600;}
+  header h1{margin:4px 0 0;font-size:20px;display:flex;align-items:center;gap:8px;}
+  header h1 .dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);
+    box-shadow:0 0 8px var(--cyan);animation:pulse 1.6s infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+  .tabs{display:flex;border-bottom:1px solid var(--line);}
+  .tab{flex:1;padding:13px 0;text-align:center;font-size:12px;letter-spacing:.14em;
+    color:var(--dim);background:none;border:none;font-family:var(--mono);cursor:pointer;
+    border-bottom:2px solid transparent;text-transform:uppercase;}
+  .tab.active{color:var(--cyan);border-bottom-color:var(--cyan);}
+
+  main{flex:1;padding:16px;display:flex;flex-direction:column;gap:14px;max-width:520px;
+    width:100%;margin:0 auto;}
+  .view{display:none;flex-direction:column;gap:14px;}
+  .view.active{display:flex;}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:14px;}
+  .panel-label{font-size:10px;letter-spacing:.2em;color:var(--dim);margin-bottom:10px;
+    text-transform:uppercase;}
+
+  textarea,input[type=text]{width:100%;background:#0c0f12;border:1px solid var(--line);
+    color:var(--text);font-family:var(--mono);font-size:14px;padding:10px;border-radius:2px;}
+  input[type=text]:focus{outline:none;border-color:var(--cyan);}
+
+  .filebtn{display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;
+    border:1px dashed var(--line);border-radius:2px;color:var(--dim);font-size:12px;cursor:pointer;}
+  .filebtn:hover{border-color:var(--cyan);color:var(--cyan);}
+  .filebtn input{display:none;}
+
+  .btn{width:100%;padding:13px;background:var(--cyan);color:#04141a;border:none;
+    border-radius:2px;font-family:var(--mono);font-weight:700;font-size:12px;
+    letter-spacing:.12em;text-transform:uppercase;cursor:pointer;}
+  .btn:active{transform:scale(.98);}
+  .btn:disabled{background:var(--line);color:var(--dim);}
+  .btn.ghost{background:none;border:1px solid var(--line);color:var(--text);}
+  .btn.stop{background:var(--red);color:#fff;}
+
+  /* radio pulse rings around the room code — the signature element */
+  .radiowrap{display:flex;align-items:center;justify-content:center;padding:26px 0;position:relative;}
+  .ring{position:absolute;border:1px solid var(--cyan);border-radius:50%;opacity:0;
+    animation:ripple 2.4s cubic-bezier(.2,.6,.4,1) infinite;}
+  .ring:nth-child(1){animation-delay:0s}
+  .ring:nth-child(2){animation-delay:.8s}
+  .ring:nth-child(3){animation-delay:1.6s}
+  @keyframes ripple{
+    0%{width:70px;height:70px;opacity:.7}
+    100%{width:280px;height:280px;opacity:0}
+  }
+  .code{position:relative;z-index:2;font-size:34px;font-weight:700;letter-spacing:.12em;
+    color:var(--cyan);background:var(--bg);padding:10px 20px;border:1px solid var(--cyan);
+    border-radius:2px;}
+
+  .qr-stage{display:flex;align-items:center;justify-content:center;background:#fff;
+    border-radius:2px;padding:14px;min-height:180px;}
+
+  .statgrid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:2px;overflow:hidden;}
+  .stat{background:var(--panel);padding:10px 12px;}
+  .stat .k{font-size:9px;color:var(--dim);letter-spacing:.12em;text-transform:uppercase;}
+  .stat .v{font-size:18px;color:var(--cyan);font-weight:700;margin-top:2px;}
+  .stat .v.dim{color:var(--dim);font-size:13px;}
+
+  .progressbar{height:8px;background:#0c0f12;border:1px solid var(--line);border-radius:4px;
+    overflow:hidden;}
+  .progressbar .fill{height:100%;background:var(--cyan);width:0%;transition:width .15s;}
+
+  .camwrap{position:relative;background:#000;border-radius:2px;overflow:hidden;}
+  video{width:100%;display:block;max-height:40vh;object-fit:cover;}
+
+  .log{font-size:10px;color:var(--dim);text-align:center;}
+  a.dl{display:block;text-align:center;color:var(--cyan);text-decoration:none;
+    border:1px solid var(--cyan);border-radius:2px;padding:12px;font-size:12px;
+    letter-spacing:.08em;text-transform:uppercase;}
+  .rowbtns{display:flex;gap:8px;}
+  .rowbtns .btn{flex:1;}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">RTC DATACHANNEL</div>
+  <h1><span class="dot"></span>PULSE — Radio File Transfer</h1>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="send">▲ Send</button>
+  <button class="tab" data-tab="recv">▼ Receive</button>
+</div>
+
+<main>
+
+  <!-- SEND -->
+  <section class="view active" id="view-send">
+    <div class="panel" id="sendPickPanel">
+      <div class="panel-label">File</div>
+      <label class="filebtn">
+        <input type="file" id="fileInput">
+        <span id="fileLabel">⤒ File choose karo (koi size limit nahi)</span>
+      </label>
+      <div style="height:10px"></div>
+      <button class="btn" id="startBroadcast" disabled>▶ Room Banao</button>
+    </div>
+
+    <div class="panel" id="sendCodePanel" style="display:none">
+      <div class="panel-label">Room Code — dusre device pe daalo</div>
+      <div class="radiowrap">
+        <div class="ring"></div><div class="ring"></div><div class="ring"></div>
+        <div class="code" id="roomCode">------</div>
+      </div>
+      <div class="rowbtns">
+        <button class="btn ghost" id="copyCode">⧉ Copy Karo</button>
+        <button class="btn ghost" id="showQrBtn">▦ QR Dikhao</button>
+      </div>
+      <div id="sendQrStage" class="qr-stage" style="display:none;margin-top:10px"></div>
+      <div class="log" id="sendStatus" style="padding-top:10px">Status: room ban raha hai...</div>
+    </div>
+
+    <div class="panel" id="sendProgressPanel" style="display:none">
+      <div class="panel-label">Transfer</div>
+      <div class="progressbar"><div class="fill" id="sendFill"></div></div>
+      <div style="height:10px"></div>
+      <div class="statgrid">
+        <div class="stat"><div class="k">Speed</div><div class="v" id="sendSpeed">0.0 MB/s</div></div>
+        <div class="stat"><div class="k">Sent</div><div class="v dim" id="sendBytes">0 / 0 MB</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RECEIVE -->
+  <section class="view" id="view-recv">
+    <div class="panel" id="recvEntryPanel">
+      <div class="panel-label">Room Code Daalo</div>
+      <input type="text" id="codeInput" placeholder="jaise ABC123" maxlength="6"
+        style="text-transform:uppercase;text-align:center;font-size:20px;letter-spacing:.2em">
+      <div style="height:10px"></div>
+      <div class="rowbtns">
+        <button class="btn" id="connectBtn">▶ Connect Karo</button>
+        <button class="btn ghost" id="scanBtn">▦ Scan</button>
+      </div>
+      <div class="camwrap" id="recvCamWrap" style="display:none;margin-top:10px">
+        <video id="video" autoplay playsinline muted></video>
+      </div>
+      <canvas id="canvas" style="display:none"></canvas>
+      <div class="log" id="recvStatus" style="padding-top:10px">Status: idle</div>
+    </div>
+
+    <div class="panel" id="recvProgressPanel" style="display:none">
+      <div class="panel-label">Incoming: <span id="recvFileName">–</span></div>
+      <div class="progressbar"><div class="fill" id="recvFill"></div></div>
+      <div style="height:10px"></div>
+      <div class="statgrid">
+        <div class="stat"><div class="k">Speed</div><div class="v" id="recvSpeed">0.0 MB/s</div></div>
+        <div class="stat"><div class="k">Received</div><div class="v dim" id="recvBytesTxt">0 / 0 MB</div></div>
+      </div>
+    </div>
+
+    <div id="recvDone" style="display:none">
+      <a class="dl" id="dlLink">⤓ File Download Karo</a>
+    </div>
+  </section>
+
+</main>
+
+<script>
+/* ---------- TABS ---------- */
+const tabs = document.querySelectorAll('.tab');
+tabs.forEach(t => t.addEventListener('click', () => {
+  tabs.forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById('view-' + t.dataset.tab).classList.add('active');
+}));
+
+const ICE_CONFIG = { iceServers: [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+]};
+
+function fmtMB(bytes){ return (bytes/1048576).toFixed(2); }
+function genCode(){
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no ambiguous 0/O/1/I
+  let s = '';
+  for(let i=0;i<6;i++) s += chars[Math.floor(Math.random()*chars.length)];
+  return s;
+}
+
+/* ================= SEND ================= */
+let sendPeer = null, sendConn = null, sendFile = null;
+let sendStartTime = 0, sendLastBytes = 0, sendLastTime = 0;
+
+document.getElementById('fileInput').addEventListener('change', e=>{
+  sendFile = e.target.files[0];
+  document.getElementById('fileLabel').textContent = sendFile ? ('✓ '+sendFile.name+' ('+fmtMB(sendFile.size)+' MB)') : '⤒ File choose karo';
+  document.getElementById('startBroadcast').disabled = !sendFile;
+});
+
+document.getElementById('startBroadcast').addEventListener('click', ()=>{
+  if(typeof Peer === 'undefined'){
+    document.getElementById('sendStatus').textContent = 'Status: PeerJS library load nahi hui — internet check karo';
+    return;
+  }
+  document.getElementById('sendPickPanel').style.display = 'none';
+  document.getElementById('sendCodePanel').style.display = 'block';
+  const status = document.getElementById('sendStatus');
+  const code = genCode();
+  document.getElementById('roomCode').textContent = code;
+
+  sendPeer = new Peer(code, { config: ICE_CONFIG });
+  sendPeer.on('open', ()=>{ status.textContent = 'Status: room ready — dusre device ka wait ho raha hai'; });
+  sendPeer.on('error', (err)=>{
+    if(err.type === 'unavailable-id'){
+      status.textContent = 'Status: code clash hua, dobara try karo (page reload karo)';
+    } else {
+      status.textContent = 'Status: connection error — '+err.type;
+    }
+  });
+  sendPeer.on('connection', (conn)=>{
+    sendConn = conn;
+    status.textContent = 'Status: device mil gaya, connect ho raha hai...';
+    conn.on('open', ()=>{
+      status.textContent = 'Status: connected! Transfer shuru...';
+      document.getElementById('sendCodePanel').style.display = 'none';
+      document.getElementById('sendProgressPanel').style.display = 'block';
+      beginSend(conn);
+    });
+    conn.on('close', ()=>{ status.textContent = 'Status: connection band ho gaya'; });
+    conn.on('error', (e)=>{ status.textContent = 'Status: data error — '+e; });
+  });
+});
+
+document.getElementById('copyCode').addEventListener('click', ()=>{
+  const code = document.getElementById('roomCode').textContent;
+  navigator.clipboard.writeText(code).then(()=>{
+    document.getElementById('sendStatus').textContent = 'Status: copy ho gaya — dusre device pe paste karo';
+  }).catch(()=>{});
+});
+
+document.getElementById('showQrBtn').addEventListener('click', ()=>{
+  const code = document.getElementById('roomCode').textContent;
+  const stage = document.getElementById('sendQrStage');
+  if(stage.style.display === 'none'){
+    stage.style.display = 'flex';
+    stage.innerHTML = '';
+    new QRCode(stage, { text: code, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+  } else {
+    stage.style.display = 'none';
+  }
+});
+
+async function beginSend(conn){
+  const CHUNK = 64 * 1024;
+  const total = sendFile.size;
+  let offset = 0;
+  sendStartTime = performance.now();
+  sendLastBytes = 0; sendLastTime = sendStartTime;
+
+  conn.send(JSON.stringify({ type:'header', name: sendFile.name, size: total, mime: sendFile.type || 'application/octet-stream' }));
+
+  while(offset < total){
+    const slice = await sendFile.slice(offset, offset+CHUNK).arrayBuffer();
+    while(conn.dataChannel && conn.dataChannel.bufferedAmount > 4*1024*1024){
+      await new Promise(r=>setTimeout(r, 12));
+    }
+    conn.send(slice);
+    offset += slice.byteLength;
+    updateSendProgress(offset, total);
+  }
+  conn.send(JSON.stringify({ type:'eof' }));
+  document.getElementById('sendFill').style.width = '100%';
+  document.getElementById('sendStatus') && (document.getElementById('sendStatus').textContent = 'Status: transfer complete!');
+}
+
+function updateSendProgress(sent, total){
+  document.getElementById('sendFill').style.width = Math.round(sent/total*100)+'%';
+  document.getElementById('sendBytes').textContent = fmtMB(sent)+' / '+fmtMB(total)+' MB';
+  const now = performance.now();
+  if(now - sendLastTime >= 400){
+    const mbps = ((sent - sendLastBytes)/1048576) / ((now-sendLastTime)/1000);
+    document.getElementById('sendSpeed').textContent = mbps.toFixed(2)+' MB/s';
+    sendLastBytes = sent; sendLastTime = now;
+  }
+}
+
+/* ================= RECEIVE ================= */
+let recvPeer = null, recvConn = null;
+let recvMeta = null, recvChunks = [], recvBytes = 0;
+let recvStartTime = 0, recvLastBytes = 0, recvLastTime = 0;
+
+document.getElementById('codeInput').addEventListener('input', e=>{
+  e.target.value = e.target.value.toUpperCase();
+});
+
+document.getElementById('connectBtn').addEventListener('click', ()=>{
+  const code = document.getElementById('codeInput').value.trim();
+  const status = document.getElementById('recvStatus');
+  if(!code){ status.textContent = 'Status: pehle code daalo'; return; }
+  if(typeof Peer === 'undefined'){
+    status.textContent = 'Status: PeerJS library load nahi hui — internet check karo';
+    return;
+  }
+  status.textContent = 'Status: connect ho raha hai...';
+  recvPeer = new Peer(undefined, { config: ICE_CONFIG });
+  recvPeer.on('open', ()=>{
+    recvConn = recvPeer.connect(code, { reliable: true });
+    setupRecvConn(recvConn);
+  });
+  recvPeer.on('error', (err)=>{
+    status.textContent = 'Status: error — '+err.type+' (code sahi hai check karo)';
+  });
+});
+
+function setupRecvConn(conn){
+  const status = document.getElementById('recvStatus');
+  conn.on('open', ()=>{
+    status.textContent = 'Status: connected! file ka wait ho raha hai...';
+  });
+  conn.on('data', (data)=>{
+    if(typeof data === 'string'){
+      let msg;
+      try{ msg = JSON.parse(data); }catch(e){ return; }
+      if(msg.type === 'header'){
+        recvMeta = msg; recvChunks = []; recvBytes = 0;
+        recvStartTime = performance.now(); recvLastBytes = 0; recvLastTime = recvStartTime;
+        document.getElementById('recvEntryPanel').style.display = 'none';
+        document.getElementById('recvProgressPanel').style.display = 'block';
+        document.getElementById('recvFileName').textContent = msg.name+' ('+fmtMB(msg.size)+' MB)';
+      } else if(msg.type === 'eof'){
+        finalizeDownload();
+      }
+    } else {
+      const buf = data instanceof ArrayBuffer ? data : (ArrayBuffer.isView(data) ? data.buffer : data);
+      recvChunks.push(buf);
+      recvBytes += buf.byteLength;
+      updateRecvProgress();
+    }
+  });
+  conn.on('close', ()=>{ status.textContent = 'Status: connection band ho gaya'; });
+  conn.on('error', (e)=>{ status.textContent = 'Status: data error — '+e; });
+}
+
+function updateRecvProgress(){
+  const total = recvMeta.size;
+  document.getElementById('recvFill').style.width = Math.round(recvBytes/total*100)+'%';
+  document.getElementById('recvBytesTxt').textContent = fmtMB(recvBytes)+' / '+fmtMB(total)+' MB';
+  const now = performance.now();
+  if(now - recvLastTime >= 400){
+    const mbps = ((recvBytes - recvLastBytes)/1048576) / ((now-recvLastTime)/1000);
+    document.getElementById('recvSpeed').textContent = mbps.toFixed(2)+' MB/s';
+    recvLastBytes = recvBytes; recvLastTime = now;
+  }
+}
+
+function finalizeDownload(){
+  const blob = new Blob(recvChunks, { type: recvMeta.mime });
+  const url = URL.createObjectURL(blob);
+  const dl = document.getElementById('dlLink');
+  dl.href = url;
+  dl.download = recvMeta.name;
+  dl.textContent = '⤓ Download: '+recvMeta.name;
+  document.getElementById('recvDone').style.display = 'block';
+  document.getElementById('recvStatus').textContent = 'Status: transfer complete!';
+}
+
+/* ---- QR scan for room code (single shot, native BarcodeDetector) ---- */
+let scanActive = false, scanDetector = null, scanStream = null;
+document.getElementById('scanBtn').addEventListener('click', async ()=>{
+  const status = document.getElementById('recvStatus');
+  const wrap = document.getElementById('recvCamWrap');
+  const video = document.getElementById('video');
+  if(!('BarcodeDetector' in window)){
+    status.textContent = 'Status: is browser mein native scanner nahi hai, code manually type karo';
+    return;
+  }
+  try{
+    scanStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment' } });
+  }catch(err){
+    status.textContent = 'Status: camera error — '+err.message;
+    return;
+  }
+  video.srcObject = scanStream;
+  await video.play();
+  wrap.style.display = 'block';
+  scanDetector = new BarcodeDetector({ formats:['qr_code'] });
+  scanActive = true;
+  status.textContent = 'Status: QR ke saamne camera rakho...';
+  scanLoop();
+});
+
+async function scanLoop(){
+  if(!scanActive) return;
+  try{
+    const codes = await scanDetector.detect(document.getElementById('video'));
+    if(codes && codes.length){
+      document.getElementById('codeInput').value = codes[0].rawValue.toUpperCase();
+      document.getElementById('recvStatus').textContent = 'Status: code mil gaya — Connect Karo dabao';
+      stopScan();
+      return;
+    }
+  }catch(e){}
+  requestAnimationFrame(scanLoop);
+}
+
+function stopScan(){
+  scanActive = false;
+  if(scanStream) scanStream.getTracks().forEach(t=>t.stop());
+  document.getElementById('recvCamWrap').style.display = 'none';
+}
+</script>
+</body>
+</html>
